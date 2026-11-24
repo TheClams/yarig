@@ -182,6 +182,20 @@ pub fn desc_ml(txt: &str) -> String {
 }
 
 
+/// Row of the rifmux summary table (one per register instance, nested rifmux flattened)
+pub struct RifmuxRow<'a> {
+    /// Absolute address of the RIF instance
+    pub addr: u64,
+    /// Instance name (with the path of the parent rifmux)
+    pub inst_name: String,
+    /// Type name of the instance
+    pub type_name: String,
+    /// Short description
+    pub desc: String,
+    /// RIF definition when the instance is a RIF (None for external)
+    pub rif: Option<&'a RifInst>,
+}
+
 /// Trait to implement generator for documentation
 /// A RIFMux starts with a table containing all the RIFs instance, followed by one paragraph per RIF type
 /// The document format for a RIF is the following:
@@ -233,8 +247,18 @@ pub trait GeneratorDoc : GeneratorBase {
                 }
                 self.write_table_row_top_footer();
                 let addr_offset = self.setting().addr_offset;
+                // Nested rifmux are flattened: sort all rows by absolute address
+                let mut rows = Vec::new();
                 for c in rifmux.components.iter() {
-                    self.add_rifmux_entry(c, w,  addr_offset, None, &rifmux.groups);
+                    self.collect_rifmux_rows(c, addr_offset, None, &rifmux.groups, &mut rows);
+                }
+                rows.sort_by_key(|r| r.addr);
+                for row in rows.iter() {
+                    if let Some(rif) = row.rif {
+                        self.set_comp(rif.into(), true);
+                        self.set_rif_info(rif);
+                    }
+                    self.write_rifmux_entry(&row.inst_name, &row.type_name, (row.addr,w), &row.desc, Self::SHOW_TYPE);
                 }
                 self.write_table_footer(TableKind::Rifmux);
                 self.set_comp(rifmux.deref().into(), true);
@@ -277,15 +301,15 @@ pub trait GeneratorDoc : GeneratorBase {
         Ok(())
     }
 
-    /// Add rifmux row in a table composed of 4 column:
-    /// Address, Type, Instance and short description
-    fn add_rifmux_entry(
+    /// Collect the rows of the rifmux summary table (4 columns: Address, Type, Instance and short description)
+    /// for a component. Nested rifmux are flattened, with addresses made absolute.
+    fn collect_rifmux_rows<'a>(
         &mut self,
-        comp: &CompInst,
-        w: usize,
+        comp: &'a CompInst,
         offset: u64,
         top_name: Option<&str>,
         groups: &[RifmuxGroupInst],
+        rows: &mut Vec<RifmuxRow<'a>>,
     ) {
         let rif_name = self.casing(remove_rif(comp.inst.get_name()));
         let instname = if let Some(top) = top_name {format!("{top}.{rif_name}")} else {rif_name.to_owned()};
@@ -293,7 +317,7 @@ pub trait GeneratorDoc : GeneratorBase {
         match &comp.inst {
             Comp::Rifmux(c) => {
                 for sub in c.components.iter() {
-                    self.add_rifmux_entry(sub, w, addr, Some(&instname), &c.groups);
+                    self.collect_rifmux_rows(sub, addr, Some(&instname), &c.groups, rows);
                 }
             },
             inst => {
@@ -301,12 +325,14 @@ pub trait GeneratorDoc : GeneratorBase {
                     Comp::Rif(rif) => rif.name_for(SuffixTarget::DocType),
                     _ => inst.get_type().to_owned(),
                 };
-                let tn = remove_rif(&type_name);
-                if let Comp::Rif(rif) = inst {
-                    self.set_comp(rif.deref().into(), true);
-                    self.set_rif_info(rif);
-                }
-                self.write_rifmux_entry(&instname, tn, (addr,w), &inst.get_desc_short(self.is_public()), Self::SHOW_TYPE);
+                let rif = if let Comp::Rif(rif) = inst {Some(rif.deref())} else {None};
+                rows.push(RifmuxRow {
+                    addr,
+                    inst_name: instname,
+                    type_name: remove_rif(&type_name).to_owned(),
+                    desc: inst.get_desc_short(self.is_public()),
+                    rif,
+                });
             }
         }
     }
@@ -667,11 +693,9 @@ pub trait GeneratorDoc : GeneratorBase {
                         // Optional field controlled by a generic
                         if let Some(g) = &f.optional {
                             let note = match self.core().get_generic(g, &hier) {
-                                Some(0) => format!(" 
-Note: Disabled (generic {g} is 0)"),
+                                Some(0) => format!(" \nNote: Disabled (generic {g} is 0)"),
                                 Some(_) => String::new(),
-                                None => format!(" 
-Note: Present only if generic {g} is not 0"),
+                                None => format!(" \nNote: Present only if generic {g} is not 0"),
                             };
                             desc.push_str(&self.sanitize(&note));
                         }

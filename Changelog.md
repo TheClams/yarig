@@ -1,5 +1,16 @@
 # Change Log
 
+## [0.28.0]
+
+### Changed
+  - Doc: Top Rifmux summary table now sorted by address. Trait method `add_rifmux_entry` now split into `collect_rifmux_rows` and `write_rifmux_entry`
+
+### Fix
+  - Generate warning when using empty group in a RifMux
+  - Parameters:
+    * using more than one hierarchy level to set the value of a parameter is now properly supported
+    * Avoid parameter name collisions between the top and a sub-level RifMux
+
 ## [0.27.1]
 
 ### Added
