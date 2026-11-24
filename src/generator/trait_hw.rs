@@ -2287,7 +2287,7 @@ pub trait GeneratorHw : GeneratorBase {
             let range = Some(SignalRange::new(width, msb));
             let addr_v = LogicExpr::eq(
                 ("if_rif", "addr", range).into(),
-                LogicExpr::ValueU((comp.addr >> width) as u128, (msb-width+1) as usize)
+                LogicExpr::ValueU((comp.addr >> width) as u128, (msb+1-width) as usize)
             );
             self.write_comment(1, &name.to_casing(Casing::Title));
             // Add generate if needed

@@ -183,6 +183,7 @@ impl RifGenSrc {
         let mut lines = read_lines(filename)?;
         let mut context_stack: ContextStack = vec![(Context::Top, 0)];
         let mut line_num = 0;
+        let mut group_line = 0; // Line of the current rifmux group header (used to report empty groups)
         let mut desc_lvl = 0;
         let mut block_start_line: Option<usize> = None; // Start line of a block like description (used for source tracking info)
         let mut last_enum : Option<String> = None;
@@ -205,7 +206,14 @@ impl RifGenSrc {
                 if let Some(cntxt) = context_stack.pop() {
                     match cntxt.0 {
                         // Clear the group name when popping the context
-                        Context::RifmuxGroup => {self.last_group = "".to_string();}
+                        // Warn if the group has no element assigned to it (its items are probably not indented under the group)
+                        Context::RifmuxGroup => {
+                            let group_name = std::mem::take(&mut self.last_group);
+                            let rifmux = self.last_rifmux();
+                            if !group_name.is_empty() && !rifmux.items.iter().any(|i| i.group == group_name) {
+                                eprintln!("[WARNING] Group {group_name} of {} has no element (line {group_line}): items must be indented under the group", rifmux.name);
+                            }
+                        }
                         // Once a register has been declared and it has write access from hardware, check if the name is a reserved keyword
                         Context::RegDecl => {
                             let is_hw_wr = self.last_reg().fields.iter().any(|f| f.hw_acc.is_writable());
@@ -1009,6 +1017,7 @@ impl RifGenSrc {
                         Context::RifmuxGroup => {
                             let group = rifmux_group(l)?;
                             self.last_group = group.name.clone();
+                            group_line = line_num;
                             self.last_rifmux().groups.push(group);
                             context_stack.push((Context::RifmuxGroup, ilvl + 1));
                         },

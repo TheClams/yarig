@@ -2010,8 +2010,9 @@ impl RifmuxInst {
         intr_sfx: &InterruptSuffixes,
     ) -> Result<Self, String> {
         // let params = ParamValues::from_items(rifmux.parameters.items())?;
+        // Only keep the inherited parameters declared by this rifmux (same filtering as RifInst::new)
         let mut params = ParamValues::new();
-        for (k,v) in top_params.items().filter(|(k,_)| !k.contains('.')) {
+        for (k,v) in top_params.items().filter(|(k,_)| !k.contains('.') && rifmux.parameters.contains_key(*k)) {
             params.insert(k.to_owned(), *v);
         }
         params.compile(rifmux.parameters.items())?;
@@ -2045,11 +2046,14 @@ impl RifmuxInst {
             }
             // let mut i_params = ParamValues::new();
             let mut i_params = params.clone();
+            // Overload of the form `<instance>.<path>` is forwarded to the instance with the remaining path,
+            // so that deeper overloads (`<instance>.<sub-instance>.<param>`) reach the proper level
             for (k,v) in top_params.items() {
-                let mut ks = k.split('.');
-                if ks.next() == Some(&i.name) {
-                    let param_name = ks.next().ok_or("Malformed parameter overload".to_owned())?;
-                    i_params.insert(param_name.to_owned(), *v);
+                if let Some(path) = k.strip_prefix(i.name.as_str()).and_then(|r| r.strip_prefix('.')) {
+                    if path.is_empty() {
+                        return Err("Malformed parameter overload".to_owned());
+                    }
+                    i_params.insert(path.to_owned(), *v);
                 }
             }
             i_params.compile(i.parameters.items())?;
