@@ -1,5 +1,13 @@
 # Change Log
 
+## [0.28.2]
+
+### Fix
+  - Softwrae Trait: option to remove disabled register and skip entirely registers with only disabled/hidden field
+  - JSON: 
+    * skip disabled register when public 
+    * Add missing escape character when backslah is used in description
+
 ## [0.28.1]
 
 ### Fix

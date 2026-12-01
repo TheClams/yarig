@@ -22,6 +22,7 @@ impl GeneratorJson {
 
     fn desc_to_string(&mut self, desc: &Description) -> String {
         desc.get(self.is_public())
+            .replace('\\',"\\\\")
             .replace("\n","\\n")
             .replace('"',"\\\"")
     }
@@ -32,6 +33,8 @@ impl GeneratorSw for GeneratorJson {
     const HAS_ENUM        : bool = true;
     const SINGLE_FILE     : bool = false;
     const HAS_UNUSED      : bool = false;
+    const HAS_DISABLED    : bool = false;
+    const SKIP_EMPTY_REG  : bool = true;
     const INST_BY_PAGE    : bool = false;
     const INC_PAGENAME    : bool = false;
     const INST_ARRAY      : bool = false;
@@ -79,7 +82,15 @@ impl GeneratorSw for GeneratorJson {
         self.write(&format!("{tab}\"{name}\" : {{\n"));
         self.write(&format!("{tab}   \"pos\" : {},\n", field.lsb));
         self.write(&format!("{tab}   \"width\" : {},\n", field.width()));
-        self.write(&format!("{tab}   \"value\" : {},\n", field.reset(reg.def_idx())));
+        // Reset value is sign-extended for a signed field
+        let reset = field.reset(reg.def_idx());
+        let width = field.width() as u32;
+        let value = if field.is_signed() && width > 0 && width < 128 && (reset >> (width-1)) & 1 == 1 {
+            (reset as i128 - (1_i128 << width)).to_string()
+        } else {
+            reset.to_string()
+        };
+        self.write(&format!("{tab}   \"value\" : {value},\n"));
         self.write(&format!("{tab}   \"signed\" : {signed},\n"));
         self.write(&format!("{tab}   \"kind\" : \"{sw_kind}\",\n"));
         // No enum details for a reserved field in public mode

@@ -38,6 +38,11 @@ pub trait GeneratorSw : GeneratorBase {
     const SINGLE_FILE : bool = false;
     /// Unused part of the register also have field declaration
     const HAS_UNUSED : bool = false;
+    /// Disabled fields (fixed value) are declared. When false they are skipped like unused bits, but only in public mode
+    const HAS_DISABLED : bool = true;
+    /// Skip register instances without any declared field (all fields hidden or disabled).
+    /// Not supported with a separate register type declaration (HAS_REG_DECL)
+    const SKIP_EMPTY_REG : bool = false;
     /// Create one structure per page instead of grouping all register and ignoring the page structure
     const INST_BY_PAGE : bool = false;
     /// Include pagename inside basename of registers
@@ -113,13 +118,15 @@ pub trait GeneratorSw : GeneratorBase {
         // Collect instances to easily get the one used in declaration
         let inst_dict = InstDict::new(&rif.pages, is_public);
         // Declare one struct per register type
+        // External pages are not declared: the last declared page is the last one which is not external
+        let nb_pages = rif.pages.iter().filter(|p| !p.is_external()).count();
         for (idx, page) in rif.pages.iter().filter(|p| !p.is_external()).enumerate() {
             let prefix =
                 if rif.pages.len() > 1 {format!("{}_{}", rif_name, page.name.replace('_', "").to_lowercase())}
                 else {rif_name.to_owned()};
             let basename = if Self::INC_PAGENAME {&prefix} else {rif_name};
             let page_name = if Self::INST_BY_PAGE {&prefix} else {rif_name};
-            let is_last_page = idx==rif.pages.len()-1;
+            let is_last_page = idx==nb_pages-1;
             // Parse all register instance to get length, for pretty formatting
             let len_name = page.regs.iter().map(|r| self.casing(&r.reg_name).len()).max().expect("Page should have registers");
             let len_type = 6+page.regs.iter().map(|r| self.casing(&r.reg_type).len()).max().expect("Page should have registers");
@@ -173,7 +180,8 @@ pub trait GeneratorSw : GeneratorBase {
             let mut regs = page.regs.iter()
                 .filter(|r|
                     (r.array.idx()==0 || !Self::INST_ARRAY) &&
-                    !(r.sw_access.is_na() || (is_public && r.visibility.is_hidden())))
+                    !(r.sw_access.is_na() || (is_public && r.visibility.is_hidden())) &&
+                    !(Self::SKIP_EMPTY_REG && !r.fields.iter().any(|f| Self::is_field_declared(f, is_public))))
                 .peekable();
             while let Some(reg) = regs.next() {
                 // println!("Register instance: {} ({}) @ {} | {:?}", reg.reg_name, reg.reg_type, reg.addr, reg.array );
@@ -255,11 +263,17 @@ pub trait GeneratorSw : GeneratorBase {
     /// Write register end of declaration
     fn write_reg_footer(&mut self,  basename: &str, reg: &RifRegInst, is_last: bool) {}
 
+    /// Flag when a field is part of the declaration:
+    /// hidden fields are skipped when public, and so are disabled ones when the generator does not declare them (HAS_DISABLED)
+    fn is_field_declared(field: &RifFieldInst, is_public: bool) -> bool {
+        !is_public || !(field.visibility.is_hidden() || (!Self::HAS_DISABLED && field.is_disabled()))
+    }
+
     /// Write fields declaration
     fn write_fields_decl(&mut self, rif: &RifInst, basename: &str, reg: &RifRegInst, regs_rst: &[u128]) {
         let is_public = self.is_public();
         let mut fields = reg.fields.iter()
-            .filter(|f| !(f.visibility.is_hidden() && is_public) && (!Self::FIELD_ARRAY || f.array.idx()==0))
+            .filter(|f| Self::is_field_declared(f, is_public) && (!Self::FIELD_ARRAY || f.array.idx()==0))
             .peekable();
         let mut pos_l = 0;
         // let fields_c = fields.clone();
@@ -295,7 +309,7 @@ pub trait GeneratorSw : GeneratorBase {
     fn get_field_iter<'a>(&self, reg: &'a RifRegInst, ) -> impl std::iter::Iterator<Item = &'a RifFieldInst> {
         reg.fields.iter()
             .filter(|f| {
-                !(f.visibility.is_hidden() && self.is_public())
+                Self::is_field_declared(f, self.is_public())
             })
     }
 
