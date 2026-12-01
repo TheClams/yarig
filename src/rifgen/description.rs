@@ -7,6 +7,9 @@ pub struct Description {
     private: String,
 }
 
+/// Empty description, to hide the description of an item (e.g. reserved field in public mode)
+pub static EMPTY_DESCRIPTION: Description = Description {public: String::new(), private: String::new()};
+
 impl Description {
 
     /// Add one line of description

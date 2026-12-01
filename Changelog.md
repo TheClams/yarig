@@ -1,5 +1,16 @@
 # Change Log
 
+## [0.28.1]
+
+### Fix
+  - JSON:
+    * now properly respect the hidden/reserved settings
+    * Add a register reset value (allows to always know the full register reset even when field are hidden)
+  - SVD/IP-XACT: now properly respect the reserved flag for the field naming
+  - Doc Trait:
+    * Remove description and enum details for reserved fields when public falg is set
+    * Interrupt derived register (enable/mask/pending) now inherit the field hidden/reserved/disable property of the main register.
+
 ## [0.28.0]
 
 ### Changed

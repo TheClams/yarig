@@ -134,7 +134,7 @@ impl GeneratorSw for GeneratorC {
         let mask =
             if field.visibility.is_unused() {None}
             else {Some((((1_u128<<field.width())-1)<<field.lsb) as usize)};
-        let desc = field.base_description.get_short(self.is_public()); // TODO: handle visibility/privacy
+        let desc = field.base_desc(self.is_public()).get_short(self.is_public());
         let mask = if let Some(v) = mask {format!("0x{v:08X} ")} else {"".to_owned()};
         let l = self.max_len_field_name;
         self.write(&format!("    uint{}_t {name:<l$} : {:>2}; //!< {mask}{desc}\n",

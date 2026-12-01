@@ -4,7 +4,7 @@ use crate::{
     cfg::RtlLimitCfg, hdl::ExprId,
     parser::{RifGenSrc, RifGenTop, get_rif, parser_expr::{ExprError, ExprValue, ParamValues}},
     rifgen::{
-        Access, Address, AddressKind, AddressOffset, ClockingInfo, CounterInfo, DeclLine, DescIdx, Description, EnumDef, EnumDefs, EnumKind,
+        Access, Address, AddressKind, AddressOffset, ClockingInfo, CounterInfo, DeclLine, DescIdx, Description, EMPTY_DESCRIPTION, EnumDef, EnumDefs, EnumKind,
         ExternalKind, Field, FieldHwKind, FieldPos, FieldSwKind, GenericRange, GenericValues, Interface, InterruptRegKind,
         InterruptSuffixes, InterruptTrigger, Limit, PasswordInfo, RegArrayKind, RegDef, RegDefOrIncl, RegIncludePath, RegInst, RegOverride, RegPulseKind, ResetVal, ResetValOverride, ResetValP,
         Rif, RifOutputs, RifPage, RifType, Rifmux, RifmuxGroup, RifmuxTop, SuffixInfo, SuffixTarget, SuffixTargets, Visibility, Width,
@@ -563,7 +563,13 @@ impl RifPageInst {
                     // For non-array simply add the register with the optional interrupt information
                     else {
                         let args = RegInstArgs::Intr(regdef.intr_kind, regdef.intr_idx, false);
-                        p.add_reg(RifRegInst::new(regdef.def, addr,  Some(reg), args, regdef.incl, rifs)?);
+                        // Derived interrupt register (enable/mask/pending) inherit the field visibility of the base interrupt register
+                        let inherited = if regdef.intr_kind.is_derived() {
+                            page.find_intr_base_inst(&regdef, rifs.rifs, &rifs.intr_sfx).map(|base| reg.inherit_field_visibility(base))
+                        } else {
+                            None
+                        };
+                        p.add_reg(RifRegInst::new(regdef.def, addr, Some(inherited.as_ref().unwrap_or(reg)), args, regdef.incl, rifs)?);
                     }
                 } else {
                     return Err(format!("Missing definition for {}", reg.type_name));
@@ -1683,9 +1689,19 @@ impl RifFieldInst {
         self.visibility.is_disabled()
     }
 
-    /// Flag when a field is disabled
+    /// Flag when a field is reserved
     pub fn is_reserved(&self) -> bool {
         self.visibility.is_reserved()
+    }
+
+    /// Description of the field instance (interpolated with its index), empty for a reserved field when public
+    pub fn desc(&self, is_public: bool) -> &Description {
+        if is_public && self.is_reserved() {&EMPTY_DESCRIPTION} else {&self.description}
+    }
+
+    /// Description of the field definition, empty for a reserved field when public
+    pub fn base_desc(&self, is_public: bool) -> &Description {
+        if is_public && self.is_reserved() {&EMPTY_DESCRIPTION} else {&self.base_description}
     }
 
     /// Flag when the field can be written by software
@@ -2672,6 +2688,31 @@ mod tests {
         assert_eq!(r, vec![vals(&[("a[0]", 7), ("a[1]", 8)]), vals(&[("a[2]", 7), ("a[3]", 8)])]);
         let r = compile_ovr(regs, "k", "a.reset = {5,6,7,8}").unwrap();
         assert_eq!(r, vec![vals(&[("a[0]", 5), ("a[1]", 6)]), vals(&[("a[2]", 7), ("a[3]", 8)])]);
+    }
+
+    #[test]
+    fn interrupt_derived_inherit_field_visibility() {
+        use crate::rifgen::Visibility;
+        let regs = "      - irq : \"Interrupt\"\n        interrupt rising w1clr enable=0xF mask=0xF pending\n\
+                    \x20       - a = 0 0:0 \"A\"\n        - b = 0 1:1 \"B\"\n        - c = 0 2:2 \"C\"\n        - d = 0 3:3 \"D\"\n        - e = 0 4:4 \"E\"\n";
+        // Manual instances: only the base register has an override, with an explicit override on one enable field
+        let page = format!("{regs}    instances:\n      - irq\n        a.hidden\n        b.reserved\n        c.disable 0\n        d.hidden\n\
+                    \x20     - irq_en\n        d.reserved\n      - irq_mask\n      - irq_pending\n");
+        let r = compile_rif("intr_inherit", &page).unwrap();
+        let vis = |reg: &str, field: &str| {
+            let reg = r.pages[0].regs.iter().find(|x| x.reg_name == reg).unwrap_or_else(|| panic!("Missing register {reg}"));
+            reg.fields.iter().find(|f| f.name == field).unwrap_or_else(|| panic!("Missing field {field}")).visibility
+        };
+        for reg in ["irq", "irq_mask", "irq_pending"] {
+            assert_eq!(vis(reg, "a"), Visibility::Hidden, "{reg}.a");
+            assert_eq!(vis(reg, "b"), Visibility::Reserved, "{reg}.b");
+            assert_eq!(vis(reg, "c"), Visibility::Disabled, "{reg}.c");
+            assert_eq!(vis(reg, "e"), Visibility::Full, "{reg}.e");
+        }
+        // Visibility defined on the derived register itself takes precedence over the inherited one
+        assert_eq!(vis("irq_en", "a"), Visibility::Hidden);
+        assert_eq!(vis("irq_en", "d"), Visibility::Reserved);
+        assert_eq!(vis("irq_mask", "d"), Visibility::Hidden);
     }
 
     #[test]

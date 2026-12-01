@@ -145,6 +145,15 @@ impl RifPage {
         None
     }
 
+    /// Find the instance of the base (status) register of the interrupt a derived register (enable/mask/pending) belongs to
+    pub fn find_intr_base_inst<'a>(&'a self, regdef: &RegDefMatch, rifs: &'a HashMap<String, Rif>, intr_sfx: &InterruptSuffixes) -> Option<&'a RegInst> {
+        self.instances.iter().find(|inst|
+            self.find_regdef_with(&inst.type_name, rifs, intr_sfx).is_some_and(|m|
+                m.def.name == regdef.def.name && m.intr_kind == InterruptRegKind::Base && m.intr_idx == regdef.intr_idx
+            )
+        )
+    }
+
     pub fn is_auto(&self) -> bool {
         matches!(self.inst_auto, InstMode::Automatic | InstMode::AutoLegacy)
     }
@@ -641,6 +650,22 @@ impl RegInst {
             s.push_str(&self.addr.to_rif());
         }
         Some(s)
+    }
+
+    /// Return a copy of the instance where every field without its own visibility override
+    /// inherits the visibility (hidden/reserved/disabled) set on the same field of `base`
+    pub fn inherit_field_visibility(&self, base: &RegInst) -> RegInst {
+        let mut inst = self.clone();
+        for (idx, base_ovr) in base.reg_override.iter() {
+            for (name, base_field) in base_ovr.fields.iter() {
+                let Some(visibility) = base_field.visibility else {continue};
+                let field = inst.reg_override.entry(*idx).or_default().fields.entry(name.clone()).or_default();
+                if field.visibility.is_none() {
+                    field.visibility = Some(visibility);
+                }
+            }
+        }
+        inst
     }
 
     /// Return mutable access to a field override setting

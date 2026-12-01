@@ -111,8 +111,8 @@ impl GeneratorSw for GeneratorIpXact {
 
     fn write_field_decl(&mut self, _basename: &str, reg: &RifRegInst, _regs_rst: &[u128], field: &RifFieldInst, enum_def: Option<&EnumDef>, _is_last: bool) {
         let tab = "  ".repeat(6);
-        let name = self.casing(&field.name_flat());
-        let desc = self.desc_to_string(&field.description);
+        let name = self.get_field_name(reg, field);
+        let desc = self.desc_to_string(field.desc(self.is_public()));
 
         let access = match field.sw_kind {
             FieldSwKind::ReadOnly      |

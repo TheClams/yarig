@@ -60,6 +60,8 @@ impl GeneratorSw for GeneratorJson {
         }
         self.write(&format!("   \"{reg_name}\" : {{\n"));
         self.write(&format!("      \"addr\" : {},\n", page.addr + reg.addr));
+        // Full register reset value, including the fields not listed below (hidden)
+        self.write(&format!("      \"reset\" : {},\n", reg.reset));
         self.write(&format!("      \"desc\" : \"{desc}\",\n"));
         self.write(&format!("      \"readonly\" : {ro},\n"));
         self.write(&format!("      \"flags\" : {flags:?},\n"));
@@ -68,9 +70,11 @@ impl GeneratorSw for GeneratorJson {
 
     fn write_field_decl(&mut self, _basename: &str, reg: &RifRegInst, _regs_rst: &[u128], field: &RifFieldInst, enum_def: Option<&EnumDef>, is_last: bool) {
         let tab = " ".repeat(3*3);
-        let name = self.casing(&field.name());
+        // Reserved field is anonymized in public mode
+        let hide_rsvd = field.is_reserved() && self.is_public();
+        let name = if hide_rsvd {self.get_field_name(reg, field)} else {self.casing(&field.name())};
         let signed = if field.is_signed() {"true"} else {"false"};
-        let desc = self.desc_to_string(&field.description);
+        let desc = self.desc_to_string(field.desc(self.is_public()));
         let sw_kind = field.sw_kind.access_str().to_lowercase();
         self.write(&format!("{tab}\"{name}\" : {{\n"));
         self.write(&format!("{tab}   \"pos\" : {},\n", field.lsb));
@@ -78,7 +82,8 @@ impl GeneratorSw for GeneratorJson {
         self.write(&format!("{tab}   \"value\" : {},\n", field.reset(reg.def_idx())));
         self.write(&format!("{tab}   \"signed\" : {signed},\n"));
         self.write(&format!("{tab}   \"kind\" : \"{sw_kind}\",\n"));
-        if let Some(enum_def) = enum_def {
+        // No enum details for a reserved field in public mode
+        if let Some(enum_def) = enum_def.filter(|_| !hide_rsvd) {
             self.write(&format!("{tab}   \"enum\" : [\n"));
             let mut entries = enum_def.values.iter().peekable();
             while let Some(entry) = entries.next() {

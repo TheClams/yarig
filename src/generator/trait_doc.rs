@@ -665,8 +665,9 @@ pub trait GeneratorDoc : GeneratorBase {
                         };
                         self.write_table_cell((TableKind::Field, CellKind::Reset), 0, &rst, "", tip);
                         // Description
-                        let mut desc = self.sanitize(&f.base_description.get(self.is_public()));
-                        if let Some(enum_name) = f.enum_kind.name() {
+                        let mut desc = self.sanitize(&f.base_desc(is_public).get(is_public));
+                        // No enum details for a reserved field in public mode
+                        if let Some(enum_name) = f.enum_kind.name().filter(|_| !(is_public && f.is_reserved())) {
                             let name = if let Some(pkg) = &reg_impl.pkg {
                                 if enum_name.contains(':') {enum_name.to_owned()}
                                 else {format!("{pkg}_pkg::{enum_name}")}

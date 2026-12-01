@@ -271,7 +271,8 @@ impl GeneratorSw for GeneratorPy {
         }
         self.push_stash(0, &format!("            self.{name}{idx} = {comp_name}.{reg_parent}.{field_type}(self, '{name}{idx}')\n"));
         // Doc-string
-        let field_desc = if field.array.dim() <= 1 && reg.array.dim() > 1 {&field.base_description} else {&field.description};
+        let is_public = self.is_public();
+        let field_desc = if field.array.dim() <= 1 && reg.array.dim() > 1 {field.base_desc(is_public)} else {field.desc(is_public)};
         if let Some(desc) = self.desc_to_string(field_desc,3) {
             self.push_stash(0, &desc);
         }
@@ -288,7 +289,7 @@ impl GeneratorSw for GeneratorPy {
         }
         // Class declaration
         self.write(&format!("\n        class {field_type}(Field):\n"));
-        if let Some(desc) = self.desc_to_string(&field.base_description,3) {
+        if let Some(desc) = self.desc_to_string(field.base_desc(is_public),3) {
             self.write(&desc);
         }
         //
