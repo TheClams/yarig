@@ -989,9 +989,10 @@ impl RifRegInst {
         let intr_info;
         let reg_name;
         if let RegInstArgs::Intr(kind,idx,is_auto) = args {
+            rifs.intr_sfx.validate_names(&def.name, &def.interrupt)?;
             let intr_name = if idx > 0 && !def.interrupt[idx].name.is_empty() {format!("_{}",def.interrupt[idx].name)} else {"".to_owned()};
             let alt_name = if idx > 0 && is_auto {&intr_name} else {""};
-            let suffix = if is_auto {rifs.intr_sfx.inst_suffix(kind)} else {String::new()};
+            let suffix = if is_auto {rifs.intr_sfx.inst_suffix(kind, &def.interrupt[idx])} else {String::new()};
             reg_name = format!("{inst_name}{alt_name}{suffix}",);
             intr_info = (kind, intr_name.to_owned());
         } else {

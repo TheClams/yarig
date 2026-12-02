@@ -2,11 +2,15 @@
 
 ## [0.28.2]
 
+### Added
+  - The status suffix of an interrupt can now be set in the interrupt property with `status=name` along with the en/mask/pending settings.
+
 ### Fix
-  - Softwrae Trait: option to remove disabled register and skip entirely registers with only disabled/hidden field
+  - Software Trait: option to remove disabled register and skip entirely registers with only disabled/hidden field
   - JSON: 
     * skip disabled register when public 
     * Add missing escape character when backslah is used in description
+  - Fix manual instance of `alt` interrupt nor working properly.
 
 ## [0.28.1]
 

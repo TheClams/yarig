@@ -435,6 +435,9 @@ impl RegDef {
                 if intr.toggle {
                     body.push_str(" toggle");
                 }
+                if let Some(status) = &intr.status {
+                    body.push_str(&format!(" status={status}"));
+                }
                 Some(format!("{indent}{body}"))
             }
             RegProp::InterruptAlt => {
@@ -448,6 +451,9 @@ impl RegDef {
                 }
                 if alt.pending {
                     body.push_str(" pending");
+                }
+                if let Some(status) = &alt.status {
+                    body.push_str(&format!(" status={status}"));
                 }
                 Some(format!("{indent}{body}"))
             }

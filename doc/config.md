@@ -177,6 +177,8 @@ The same options are available on the command-line with `--interrupt_status`, `-
 
 With `status = "status"`, `enable = "ie"` and `mask = "msk"`, an interrupt register `intr` is instantiated as `intr_status`, `intr_ie`, `intr_msk` and `intr_pending`.
 
+The status suffix can also be set per interrupt in the RIF with the `status=<suffix>` property (see [register properties](syntax.md)), which then takes precedence over this setting.
+
 Rules:
  - the `enable`, `mask` and `pending` suffixes cannot be empty, and the four suffixes must be different
  - suffixes can only contain letters, digits and underscores, and cannot start with an underscore

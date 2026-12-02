@@ -113,7 +113,7 @@ pub fn reg_properties_or_item<'a>(input: &mut &'a str) -> Res<'a, Context> {
     )).parse_next(input)
 }
 
-// Interrupt properties are : high|low|rising|falling|edge [rclr|wclr|w0clr|w1clr|hwclr] [en[=valEnable]] [mask[=valMask]] [pending] [toggle]`
+// Interrupt properties are : high|low|rising|falling|edge [rclr|wclr|w0clr|w1clr|hwclr] [en[=valEnable]] [mask[=valMask]] [pending] [toggle] [status=suffix]`
 pub fn reg_interrupt_trigger<'a>(input: &mut &'a str) -> Res<'a, InterruptTrigger> {
     alt((
         ws("high").value(InterruptTrigger::High),
@@ -151,6 +151,15 @@ pub fn reg_interrupt_mask<'a>(input: &mut &'a str) -> Res<'a, ResetValP> {
     preceded("=", reset_val).parse_next(input).or_else(|_| Ok(ResetValP::Unsigned(0)))
 }
 
+/// Name suffix of the interrupt status register: `status=<suffix>`
+pub fn reg_interrupt_status<'a>(input: &mut &'a str) -> Res<'a, String> {
+    "status".context(StrContext::Label("register interrupt status")).parse_next(input)?;
+    preceded(ws("="), identifier)
+        .map(|s: &str| s.to_owned())
+        .context(StrContext::Label("register interrupt status suffix"))
+        .parse_next(input)
+}
+
 pub fn reg_interrupt_perm<'a>(input: &mut &'a str) -> Res<'a, InterruptPropTuple> {
     unordered_seq!((
         opt(ws(reg_interrupt_trigger)),
@@ -159,6 +168,7 @@ pub fn reg_interrupt_perm<'a>(input: &mut &'a str) -> Res<'a, InterruptPropTuple
         opt(ws(reg_interrupt_mask)),
         opt(ws("pending").value(true)),
         opt(ws("toggle").value(true)),
+        opt(ws(reg_interrupt_status)),
     ))
     .context(StrContext::Label("register interrupt property"))
     .parse_next(input)
@@ -194,6 +204,10 @@ pub fn reg_interrupt<'a>(input: &mut &'a str) -> Res<'a, InterruptPropTuple> {
         }
         if r_tmp.5.is_some() {
             info.5 = r_tmp.5;
+            cont = true;
+        }
+        if r_tmp.6.is_some() {
+            info.6 = r_tmp.6;
             cont = true;
         }
         if !cont {
@@ -288,6 +302,7 @@ mod tests_parsing {
                 mask: Some(ResetValP::Unsigned(0xCAFE)),
                 pending: true,
                 toggle: false,
+                status: None,
             }
         );
         assert_eq!(
@@ -301,6 +316,7 @@ mod tests_parsing {
                 mask: Some(ResetValP::Unsigned(0)),
                 pending: true,
                 toggle: false,
+                status: None,
             }
         );
         // Check default values
@@ -315,6 +331,7 @@ mod tests_parsing {
                 mask: None,
                 pending: false,
                 toggle: false,
+                status: None,
             }
         );
     }
@@ -340,5 +357,30 @@ mod tests_parsing {
         // Not set by default, nor when only the other properties are given
         assert!(!InterruptInfo::new("", reg_interrupt(&mut "rising w1clr").unwrap()).toggle);
         assert!(!InterruptInfo::new("", reg_interrupt(&mut "en").unwrap()).toggle);
+    }
+
+    #[test]
+    fn test_interrupt_status() {
+        // status can be placed anywhere in the property list
+        for line in [
+            "rising en=0x13 mask pending w1clr status=st",
+            "status=st rising w1clr en=0x13 mask pending",
+            "rising w1clr status = st en=0x13 mask pending",
+        ] {
+            let mut l = line;
+            let info = InterruptInfo::new("", reg_interrupt(&mut l).unwrap());
+            assert!(l.trim().is_empty(), "unparsed '{l}' in '{line}'");
+            assert_eq!(info.status.as_deref(), Some("st"), "{line}");
+            assert_eq!(info.trigger, InterruptTrigger::Rising, "{line}");
+            assert_eq!(info.clear, InterruptClr::Write1, "{line}");
+            assert_eq!(info.enable, Some(ResetValP::Unsigned(0x13)), "{line}");
+            assert!(info.mask.is_some() && info.pending, "{line}");
+        }
+        // Not set by default
+        assert_eq!(InterruptInfo::new("", reg_interrupt(&mut "rising w1clr en").unwrap()).status, None);
+        // A value is mandatory
+        let mut l = "rising status";
+        reg_interrupt(&mut l).unwrap();
+        assert_eq!(l.trim(), "status", "status without value is not consumed");
     }
 }

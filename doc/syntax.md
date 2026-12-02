@@ -183,7 +183,7 @@ The register properties, indented by one level compare to the register declarati
     The pulse can be combinatorial (i.e. the pulse happens at the same time as the register access) or registered (i.e. one clock latency).
     By default, the read pulse is combinatorial while the write/access are registered.
     When registered, a clock can be provided to indicate a different clock than the register one to generate the pulse.
- - `interrupt high|low|rising|falling|edge [en[=<val_enable>]] [mask[=<val_mask>]] [pending] [rclr|wclr|w0clr|w1clr|hwclr] [toggle]` : Indicates that all fields in the register are interrupts, active either on a level (high or low) or an edge (rising, falling or both).
+ - `interrupt high|low|rising|falling|edge [en[=<val_enable>]] [mask[=<val_mask>]] [pending] [rclr|wclr|w0clr|w1clr|hwclr] [toggle] [status=<suffix>]` : Indicates that all fields in the register are interrupts, active either on a level (high or low) or an edge (rising, falling or both).
     The optional enable property will auto declare a register to enable the interrupt with same name as the interrupt register plus \_en (configurable, see [interrupt suffixes](config.md#interrupt-registers)) with a reset value _valEnable_ (for the whole register). Every hardware interrupt goes through an and of the enable register before updating the status register.
     The optional mask property will auto declare a register to mask the interrupt with same name as the interrupt register plus \_mask (configurable) with a reset value _valMask_ (for the whole register). The interrupt request signal is the OR of an AND between the status register and the mask register. So, when the value for a field is 0, the corresponding interrupt status is asserted but this does not trigger the interrupt request.
     The optional pending property (only allowed if a mask is used) will auto declare a read-only register containing the AND of the status and the mask (which was used to generate the external interrupt request signal).
@@ -197,10 +197,15 @@ The register properties, indented by one level compare to the register declarati
       - the software and hardware clocks are synchronous, i.e. different gating of the same clock source, since the two flops are not resynchronized
       - the register reset (see `hwReset`) is asynchronous: both flops must be reset together, even when the hardware clock is off
     The mechanism can also be forced on or off for a whole generation with the `interrupt_clear` [RTL option](config.md#rtl-generation-systemverilogvhdl).
+    The optional `status=<suffix>` property adds a suffix to the name of the status register instantiated by `instances: auto` (e.g. `status=st` gives `<regName>_st`), and is the name to use when instantiating it manually.
+    It takes precedence over the `status` [interrupt suffix](config.md#interrupt-registers) of the configuration file or command line, which applies to all interrupts without this property.
+    The suffix is only used to name the register instance: it has no impact on the generated RTL signals. It should not start with an underscore, and the generated register names must remain unique.
     Default to level high, with clear on read with no mask, enable or pending if no information is provided.
- - `alt <name> [en[=<val_enable>]] [mask[=<val_mask>]]  [pending]  ["<description>"]`: only valid for interrupt register.
+ - `alt <name> [en[=<val_enable>]] [mask[=<val_mask>]]  [pending] [status=<suffix>] ["<description>"]`: only valid for interrupt register.
     Allows to define an alternative interrupt register with a different enable/mask/pending settings and a secondary interrupt request output.
     This is useful when needing two configurable interrupt lines with different priority using the same set of interrupt event
+    The status register of an alternative interrupt is named `<regName>_<name>` (followed by the status suffix, if any), and its enable/mask/pending registers `<regName>_<name>_en|mask|pending`: these are the names to use for manual instances.
+    The alternative interrupt inherits the `status=` suffix of the main interrupt, unless it defines its own.
  - `clear` : Synchronous clear signal for the register, setting all fields to their reset values
  - `lock [<lock_signal>]` : Signal to prevent write access to every field of the register that does not define its own field-level `lock`.
     If no _lock_signal_ is provided, it defaults to `<regName>_lock`. Not supported on a register that has a `partial` field.

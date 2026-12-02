@@ -640,6 +640,9 @@ impl RifGenSrc {
                             if info.5 == Some(true) && info.1 == Some(InterruptClr::Hw) {
                                 return Err(RifError::unsupported(Context::Interrupt, "toggle is not compatible with hwclr"));
                             }
+                            if info.6.as_ref().is_some_and(|s| s.starts_with('_')) {
+                                return Err(RifError::unsupported(Context::Interrupt, "status suffix should not start with an underscore (it is added automatically)"));
+                            }
                             self.last_reg_mut().interrupt.push(InterruptInfo::new("", info));
                             self.last_reg_mut().src.prop_lines.insert(RegProp::Interrupt, line_num);
                         },
@@ -658,6 +661,10 @@ impl RifGenSrc {
                                 if info.3.is_none() {info.3 = intf_def.mask.clone();}
                                 if info.4.is_none() {info.4 = Some(intf_def.pending);}
                                 info.5 = Some(intf_def.toggle);
+                                if info.6.is_none() {info.6 = intf_def.status.clone();}
+                            }
+                            if info.6.as_ref().is_some_and(|s| s.starts_with('_')) {
+                                return Err(RifError::unsupported(Context::InterruptAlt, "status suffix should not start with an underscore (it is added automatically)"));
                             }
                             self.last_reg_mut().interrupt.push(InterruptInfo::new(name, info));
                             self.last_reg_mut().src.prop_lines.insert(RegProp::InterruptAlt, line_num);
@@ -1567,6 +1574,75 @@ pub(crate) mod tests_parsing {
         // Explicitly disabled on the field it is fine
         parse_rif("intr_toggle_hwclr_ok", "      - reg0 : \"Interrupt\"\n        interrupt high w1clr toggle\n        - fa = 0 0:0 \"Field A\"\n          interrupt hwclr notoggle\n")
             .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    #[test]
+    fn test_interrupt_status() {
+        use crate::comp::comp_inst::Comp;
+        use crate::rifgen::{InterruptSuffixes, SuffixTargets};
+        let regs = |main: &str, alt: &str, inst: &str| format!(
+            "      - irq : \"Interrupt\"
+        interrupt rising w1clr en mask {main}
+        alt other en mask pending {alt}
+        - fa = 0 0:0 \"Field A\"
+    instances:{inst}
+"
+        );
+        // Names of the registers generated for the page
+        let names = |regs: &str, global: &InterruptSuffixes| -> Result<Vec<String>, String> {
+            let src = parse_rif("intr_status", regs).unwrap_or_else(|e| panic!("{e}"));
+            let comp = Comp::compile_with_cfg(&src, &HashMap::new(), SuffixTargets::default(), global, &ParamValues::new())?;
+            let Comp::Rif(rif) = comp else {panic!("RIF expected")};
+            Ok(rif.pages.iter().flat_map(|p| p.regs.iter().map(|r| r.reg_name.clone())).collect())
+        };
+        let default = InterruptSuffixes::default();
+        let global = InterruptSuffixes {status: "glob".to_owned(), ..Default::default()};
+        // Parsing: the alternative interrupt inherits the status of the main one, unless it defines its own
+        let src = parse_rif("intr_status_parse", &regs("status=st", "", " auto")).unwrap_or_else(|e| panic!("{e}"));
+        let r = find_reg(&src, "irq");
+        assert_eq!(r.interrupt[0].status.as_deref(), Some("st"));
+        assert_eq!(r.interrupt[1].status.as_deref(), Some("st"));
+        assert_eq!(r.fmt_prop(RegProp::Interrupt, ""), Some("interrupt rising w1clr en=0 mask=0 status=st".to_owned()));
+        let src = parse_rif("intr_status_parse", &regs("status=st", "status=al", " auto")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(find_reg(&src, "irq").interrupt[1].status.as_deref(), Some("al"));
+        let src = parse_rif("intr_status_parse", &regs("", "", " auto")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(find_reg(&src, "irq").interrupt[0].status, None);
+        // Automatic instances use the status of the interrupt, with precedence over the global setting
+        let auto = regs("status=st", "", " auto");
+        let expected = ["irq_st", "irq_en", "irq_mask", "irq_other_st", "irq_other_en", "irq_other_mask", "irq_other_pending"];
+        assert_eq!(names(&auto, &default).unwrap(), expected);
+        assert_eq!(names(&auto, &global).unwrap(), expected);
+        let auto = regs("", "status=al", " auto");
+        assert_eq!(names(&auto, &global).unwrap(), ["irq_glob", "irq_en", "irq_mask", "irq_other_al", "irq_other_en", "irq_other_mask", "irq_other_pending"]);
+        // Without property the global setting still applies
+        assert_eq!(names(&regs("", "", " auto"), &global).unwrap()[0], "irq_glob");
+        assert_eq!(names(&regs("", "", " auto"), &default).unwrap()[0], "irq");
+        // Manual instances: the status register is found by its name with the suffix, whatever the global setting
+        let manual = regs("status=st", "", "
+      - irq_st
+      - irq_en
+      - irq_mask
+      - irq_other_st
+      - irq_other_en
+      - irq_other_mask
+      - irq_other_pending");
+        assert_eq!(names(&manual, &default).unwrap(), expected);
+        assert_eq!(names(&manual, &global).unwrap(), expected);
+        // Manual instances without any suffix: the status register of the alternative interrupt is found by its name
+        let manual = regs("", "", "
+      - irq
+      - irq_en
+      - irq_mask
+      - irq_other
+      - irq_other_en
+      - irq_other_mask
+      - irq_other_pending");
+        assert_eq!(names(&manual, &default).unwrap(), ["irq", "irq_en", "irq_mask", "irq_other", "irq_other_en", "irq_other_mask", "irq_other_pending"]);
+        // Invalid: leading underscore, or name conflicting with another register of the interrupt
+        let err = parse_rif("intr_status_bad", &regs("status=_st", "", " auto")).expect_err("leading underscore");
+        assert_eq!(err.kind, RifErrorKind::Unsupported, "{err}");
+        let err = names(&regs("status=en", "", " auto"), &default).expect_err("conflict with enable suffix");
+        assert!(err.contains("irq_en"), "{err}");
     }
 
     #[test]

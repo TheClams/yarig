@@ -110,8 +110,8 @@ impl RifPage {
                         let name_suffix = &name[d.name.len()..];
                         for (idx,info) in d.interrupt.iter().enumerate() {
                             let intr_name = if info.name.is_empty() {"".to_owned()} else {format!("_{}",info.name)};
-                            // Status register when it uses a suffix
-                            if !intr_sfx.status.is_empty() && name_suffix == format!("{intr_name}{}", intr_sfx.status_suffix()) {
+                            // Status register (the main one is already matched by its name when it has no suffix)
+                            if name_suffix == format!("{intr_name}{}", intr_sfx.status_suffix_of(info)) {
                                 return Some(RegDefMatch::new_intr(d,InterruptRegKind::Base,idx));
                             }
                             // Check if enable interrupt is enabled
