@@ -11,6 +11,7 @@
     * skip disabled register when public 
     * Add missing escape character when backslah is used in description
   - Fix manual instance of `alt` interrupt nor working properly.
+  - Parser: rifmux group no longer leak between files
 
 ## [0.28.1]
 

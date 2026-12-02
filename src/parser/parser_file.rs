@@ -181,6 +181,9 @@ impl RifGenSrc {
             .to_path_buf();
         let filedir = if filedir.as_os_str().is_empty() {current_dir()?} else {filedir.canonicalize()?};
         let mut lines = read_lines(filename)?;
+        // The group is only cleared when its context is popped, which does not happen at end of file:
+        // reset it so a group left open by the previous file does not leak into this one
+        self.last_group.clear();
         let mut context_stack: ContextStack = vec![(Context::Top, 0)];
         let mut line_num = 0;
         let mut group_line = 0; // Line of the current rifmux group header (used to report empty groups)
